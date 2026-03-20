@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Subway Surfers Jake v0.20.2</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87CEEB; touch-action: none; font-family: 'Arial', sans-serif; }
+        
+        /* 🛠️ ENGLISH HUD */
+        #ui { 
+            position: absolute; top: 20px; left: 20px; 
+            color: white; font-size: 24px; font-weight: bold; 
+            text-shadow: 2px 2px #000; z-index: 10; 
+        }
+
+        /* 🛠️ ENGLISH GAME OVER PANEL */
+        #game-over { 
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.85); color: white; padding: 30px; text-align: center;
+            display: none; border-radius: 20px; z-index: 20; border: 3px solid white;
+        }
+        #retry-btn {
+            background: #fff; color: #000; border: none; margin-top: 15px;
+            padding: 12px 30px; font-size: 20px; font-weight: bold;
+            cursor: pointer; border-radius: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">SCORE: <span id="score">0</span></div>
+
+<div id="game-over">
+    <h1>GAME OVER</h1>
+    <button id="retry-btn" onclick="location.reload()">RETRY</button>
+</div>
+
+<script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB);
+    
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    // Kamerayı karakterin biraz arkasına ve yukarısına alıyoruz
+    camera.position.set(0, 4, 8); 
+    camera.lookAt(0, 1.5, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+    const light = new THREE.DirectionalLight(0xffffff, 1);
+    light.position.set(5, 10, 5);
+    scene.add(light);
+
+    const loader = new GLTFLoader();
+    let jake, gameStarted = false, score = 0;
+    let lanes = [-2.5, 0, 2.5]; 
+    let currentLane = 1; 
+    let mapSegments = [], barriers = [];
+
+    // 🛠️ JAKE: KÜÇÜLTÜLDÜ VE ÇEVRİLDİ
+    loader.load('Jake.glb', (gltf) => {
+        jake = gltf.scene;
+        jake.scale.set(0.5, 0.5, 0.5); // Çok büyüktü, küçülttük
+        jake.rotation.y = Math.PI; // Kameraya arkası dönüktü, bize doğru çevirdik
+        jake.position.set(lanes[currentLane], 0, 0); // Tam zemine (0 noktasına) koyduk
+        scene.add(jake);
+        gameStarted = true;
+    });
+
+    // 🛠️ MAP: KÜÇÜLTÜLDÜ VE AYAĞININ ALTINA ALINDI
+    function loadMap(offsetZ) {
+        loader.load('map.glb', (gltf) => {
+            const m = gltf.scene;
+            m.scale.set(1, 1, 1); // Harita çok büyüktü, makul boyuta çektik
+            m.position.set(0, -0.1, offsetZ); // Jake'in ayaklarının hemen altına çektik
+            scene.add(m);
+            mapSegments.push(m);
+        });
+    }
+    loadMap(0);
+    loadMap(-100); 
+
+    // BARRIER: b.glb
+    function spawnBarrier() {
+        if(!gameStarted) return;
+        loader.load('b.glb', (gltf) => {
+            const b = gltf.scene;
+            b.scale.set(1.5, 1.5, 1.5);
+            const rLane = lanes[Math.floor(Math.random() * 3)];
+            b.position.set(rLane, 0, -60);
+            scene.add(b);
+            barriers.push(b);
+        });
+    }
+    setInterval(spawnBarrier, 2000);
+
+    // CONTROLS (Swipe)
+    let touchStartX = 0;
+    window.addEventListener('touchstart', e => touchStartX = e.touches[0].clientX);
+    window.addEventListener('touchend', e => {
+        const diff = e.changedTouches[0].clientX - touchStartX;
+        if (Math.abs(diff) > 30) {
+            if (diff > 0 && currentLane < 2) currentLane++;
+            else if (diff < 0 && currentLane > 0) currentLane--;
+        }
+    });
+
+    function update() {
+        if (!gameStarted || !jake) return;
+
+        // Jake hareket yumuşatma
+        jake.position.x = THREE.MathUtils.lerp(jake.position.x, lanes[currentLane], 0.15);
+
+        // Map akışı
+        mapSegments.forEach(m => {
+            m.position.z += 0.5;
+            if (m.position.z > 50) m.position.z = -150;
+        });
+
+        // Bariyer akışı ve Çarpışma
+        barriers.forEach((b, i) => {
+            b.position.z += 0.5;
+            if (jake.position.distanceTo(b.position) < 1.2) {
+                gameStarted = false;
+                document.getElementById('game-over').style.display = 'block';
+            }
+            if (b.position.z > 10) {
+                scene.remove(b);
+                barriers.splice(i, 1);
+                score += 10;
+                document.getElementById('score').innerText = score;
+            }
+        });
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        update();
+        renderer.render(scene, camera);
+    }
+    animate();
+</script>
+</body>
+</html>
